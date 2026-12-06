@@ -3,6 +3,7 @@ package pool
 import (
 	"context"
 	"errors"
+	"sync"
 )
 
 var (
@@ -36,8 +37,64 @@ func Run(ctx context.Context, workers, queueSize int, orders []Order, handle Han
 		return nil, err
 	}
 
-	// TODO A: jobs с буфером queueSize, workers работников, поставщик и сбор результатов.
-	// Для ожиданий добавьте выход по ctx.Done(). Дождитесь всех своих горутин.
+	jobs := make(chan Order, queueSize)
+	results := make(chan Result)
 
-	return nil, errors.New("TODO: implement worker pool")
+	var wg sync.WaitGroup
+
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		defer close(jobs)
+		for _, order := range orders {
+			if ctx.Err() != nil {
+				return
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case jobs <- order:
+			}
+		}
+	}()
+
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				if ctx.Err() != nil {
+					return
+				}
+				select {
+				case <-ctx.Done():
+					return
+				case order, ok := <-jobs:
+					if !ok || ctx.Err() != nil {
+						return
+					}
+					confirmation, err := handle(ctx, order)
+					result := Result{OrderID: order.ID, Confirmation: confirmation, Err: err}
+
+					select {
+					case <-ctx.Done():
+						return
+					case results <- result:
+					}
+				}
+			}
+		}()
+	}
+
+	go func() {
+		wg.Wait()
+		close(results)
+	}()
+
+	out := make([]Result, 0, len(results))
+	for result := range results {
+		out = append(out, result)
+	}
+
+	return out, ctx.Err()
 }
