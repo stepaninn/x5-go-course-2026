@@ -20,11 +20,16 @@ func Run(ctx context.Context, srv *http.Server, listener net.Listener, timeout t
 	case <-ctx.Done():
 	}
 
-	// TODO B: замените немедленное закрытие на Shutdown с отдельным контекстом.
-	// Если срок истёк, вызовите Close и верните ошибку. Дождитесь serveDone.
-	_ = srv.Close()
-	<-serveDone
-	return nil
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+
+	err := srv.Shutdown(shutdownCtx)
+	if err != nil {
+		closeErr := srv.Close()
+		<-serveDone
+		return errors.Join(err, closeErr)
+	}
+	return serveError(<-serveDone)
 }
 
 func serveError(err error) error {
