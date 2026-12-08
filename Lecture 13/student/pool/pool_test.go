@@ -48,6 +48,98 @@ func TestResults(t *testing.T) {
 	}
 }
 
+func TestOneWorkerNoBuffer(t *testing.T) {
+	o := orders(3)
+
+	out, err := Run(context.Background(), 1, 0, o, func(ctx context.Context, o Order) (string, error) {
+		return fmt.Sprintf("confirmed-%d", o.ID), nil
+	})
+
+	if err != nil || len(out) != 3 {
+		t.Fatalf("got %d results, err=%v", len(out), err)
+	}
+
+	for i, r := range out {
+		if o[i].ID != r.OrderID {
+			t.Fatalf("got %d id, want %d", r.OrderID, o[i].ID)
+		}
+	}
+}
+
+func TestSameIDs(t *testing.T) {
+	o := []Order{
+		{ID: 1}, {ID: 1}, {ID: 1}, {ID: 2},
+	}
+
+	out, err := Run(context.Background(), 3, 2, o, func(ctx context.Context, o Order) (string, error) {
+		return fmt.Sprintf("confirmed-%d", o.ID), nil
+	})
+
+	if err != nil {
+		t.Fatalf("got err=%v", err)
+	}
+	if len(out) != len(o) {
+		t.Fatalf("got %d len, want %d", len(out), len(o))
+	}
+}
+
+func TestCancelAfterProcessing(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	started := make(chan struct{})
+	exited := make(chan struct{})
+
+	type result struct {
+		results []Result
+		err     error
+	}
+
+	done := make(chan result)
+
+	go func() {
+		out, err := Run(ctx,
+			1, 0,
+			[]Order{{ID: 1}, {ID: 2}},
+			func(ctx context.Context, order Order) (string, error) {
+				if order.ID == 1 {
+					return "ok", nil
+				}
+
+				defer close(exited)
+				close(started)
+				<-ctx.Done()
+				return "", ctx.Err()
+			})
+
+		done <- result{out, err}
+	}()
+
+	select {
+	case <-started:
+		cancel()
+	case <-time.After(2 * time.Second):
+		t.Fatal("second order is not started")
+	}
+
+	select {
+	case got := <-done:
+		if !errors.Is(got.err, context.Canceled) {
+			t.Fatalf("got %v err, want context.Canceled err", got.err)
+		}
+		if len(got.results) == 0 || got.results[0].OrderID != 1 || got.results[0].Err != nil {
+			t.Fatalf("first result was lost: %+v", got.results)
+		}
+		select {
+		case <-exited:
+		default:
+			t.Fatal("Run() returned before handler finish")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Run() didnt stop after cancel")
+	}
+}
+
 // Барьер заставляет трёх работников войти в handle одновременно.
 // Проверяем фактическую работу, не скорость конкретного компьютера.
 func TestParallelLimit(t *testing.T) {
