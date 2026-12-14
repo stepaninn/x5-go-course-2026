@@ -11,4 +11,4 @@ CREATE INDEX IF NOT EXISTS users_created_at_idx ON users (created_at);
 
 -- +goose Down
 
-DROP TABLE IF EXISTS users
+DROP TABLE IF EXISTS users;
