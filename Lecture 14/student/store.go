@@ -3,6 +3,8 @@ package usersdb
 import (
 	"context"
 	"errors"
+	"time"
+
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/jmoiron/sqlx"
 )
@@ -12,9 +14,24 @@ var errTODO = errors.New("TODO: implement database storage")
 type Store struct{ db *sqlx.DB }
 
 func Open(ctx context.Context, dsn string) (*Store, error) {
-	// TODO 1: sqlx.Open, limits 10/5, lifetime 30m, PingContext with 3s timeout.
-	// Close the pool when Ping fails.
-	return nil, errTODO
+	db, err := sqlx.Open("pgx", dsn)
+	if err != nil {
+		return nil, err
+	}
+
+	db.SetMaxOpenConns(10)
+	db.SetMaxIdleConns(5)
+	db.SetConnMaxLifetime(30 * time.Minute)
+
+	pingCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	if err := db.PingContext(pingCtx); err != nil {
+		db.Close()
+		return nil, err
+	}
+
+	return &Store{db}, nil
 }
 func (s *Store) Close() error { return s.db.Close() }
 func (s *Store) DB() *sqlx.DB { return s.db }
