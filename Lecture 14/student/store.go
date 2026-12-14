@@ -77,9 +77,21 @@ func (s *Store) GetByID(ctx context.Context, id int64) (User, error) {
 	return user, nil
 }
 func (s *Store) List(ctx context.Context, limit int) ([]User, error) {
-	// TODO 4: initialize non-nil slice, default 50 for limit<=0 or limit>100.
-	// SELECT explicit columns ORDER BY id LIMIT $1.
-	return nil, errTODO
+	if limit < 1 || limit > 100 {
+		limit = 50
+	}
+
+	query := `
+		SELECT id, email, name, created_at
+		FROM users ORDER BY id ASC LIMIT $1
+	`
+
+	users := make([]User, 0, limit)
+	if err := s.db.SelectContext(ctx, &users, query, limit); err != nil {
+		return []User{}, parseErrors(err)
+	}
+
+	return users, nil
 }
 
 func parseErrors(err error) error {
