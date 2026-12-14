@@ -2,6 +2,7 @@ package usersdb
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"time"
 
@@ -63,8 +64,17 @@ func (s *Store) Create(ctx context.Context, email, name string) (User, error) {
 	return user, nil
 }
 func (s *Store) GetByID(ctx context.Context, id int64) (User, error) {
-	// TODO 3: GetContext; sql.ErrNoRows -> ErrNotFound.
-	return User{}, errTODO
+	query := `
+		SELECT id, email, name, created_at
+		FROM users WHERE id = $1
+	`
+
+	var user User
+	if err := s.db.GetContext(ctx, &user, query, id); err != nil {
+		return User{}, parseErrors(err)
+	}
+
+	return user, nil
 }
 func (s *Store) List(ctx context.Context, limit int) ([]User, error) {
 	// TODO 4: initialize non-nil slice, default 50 for limit<=0 or limit>100.
@@ -78,6 +88,10 @@ func parseErrors(err error) error {
 		pgErr.Code == "23505" &&
 		pgErr.ConstraintName == "users_email_key" {
 		return ErrEmailTaken
+	}
+
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
 	}
 
 	return err
