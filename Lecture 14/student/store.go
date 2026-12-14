@@ -11,8 +11,6 @@ import (
 	"github.com/jmoiron/sqlx"
 )
 
-var errTODO = errors.New("TODO: implement database storage")
-
 type Store struct{ db *sqlx.DB }
 
 func Open(ctx context.Context, dsn string) (*Store, error) {
