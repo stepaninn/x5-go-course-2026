@@ -6,6 +6,133 @@
 
 Пользователь — покупатель в знакомом сервисе заказов. Сначала сохраняем покупателей; связь с заказами добавим отдельно. JSON содержит только `id`, `email`, `name`, `created_at`. Поле status не входит в базовую работу.
 
+## Описание решения
+
+Была создана миграция создания таблица. Миграция создает таблицу `users` и индекс `created_at`. При откате таблица удаляется
+
+Также были реализованы методы для работы с БД:
+
+- `Open()`:  метод открывает базу данных Postgres, задает ее параметры и проверяет ее соедения
+- `Create()`: создает запись в БД пользователя с заданной почтой и именем
+- `GetByID()`: получение пользователя по ID
+- `List()`:  выводит список пользователей по возрастанию id с заданным лимитом
+
+Для запуска БД были использованы команды из этапа подготовки:
+
+```bash
+docker compose up -d --wait
+export DATABASE_URL='postgres://postgres:postgres@127.0.0.1:55414/lesson14?sslmode=disable'
+export TEST_DATABASE_URL="$DATABASE_URL"
+```
+
+Для применения и проверки миграций:
+
+```bash
+go run ./cmd/migrate -up
+go run ./cmd/migrate -status
+```
+
+После написания всех методов проверка тестов из рабочей директории:
+
+```bash
+go test -v ./...
+```
+
+```bash
+=== RUN   TestStoreCreateGetList
+2026/12/14 23:02:11 OK   00001_create_users.sql (23.1ms)
+2026/12/14 23:02:11 goose: successfully migrated database to version: 1
+--- PASS: TestStoreCreateGetList (0.09s)
+=== RUN   TestStoreConcurrentDuplicate
+2026/12/14 23:02:11 OK   00001_create_users.sql (24.25ms)
+2026/12/14 23:02:11 goose: successfully migrated database to version: 1
+--- PASS: TestStoreConcurrentDuplicate (0.10s)
+=== RUN   TestStoreCancelled
+2026/12/14 23:02:11 OK   00001_create_users.sql (22.52ms)
+2026/12/14 23:02:11 goose: successfully migrated database to version: 1
+--- PASS: TestStoreCancelled (0.07s)
+=== RUN   TestMigrationsDownUp
+2026/12/14 23:02:11 OK   00001_create_users.sql (26.62ms)
+2026/12/14 23:02:11 goose: successfully migrated database to version: 1
+2026/12/14 23:02:11 OK   00001_create_users.sql (10.25ms)
+2026/12/14 23:02:11 OK   00001_create_users.sql (24.84ms)
+2026/12/14 23:02:11 goose: successfully migrated database to version: 1
+--- PASS: TestMigrationsDownUp (0.12s)
+PASS
+ok      usersdb 0.385s
+?       usersdb/cmd/api [no test files]
+?       usersdb/cmd/check-db    [no test files]
+?       usersdb/cmd/demo        [no test files]
+?       usersdb/cmd/migrate     [no test files]
+```
+
+Все тесты проходит, пропущенных нет
+
+Также была проверена работы БД с помощью демо:
+
+``` bash
+go run ./cmd/demo
+```
+
+```bash
+created: id=1 email=demo-1797276653565084879@lesson.local name=Покупатель
+go run ./cmd/demo -id 1
+```
+
+```bash
+go run ./cmd/demo -id 1
+```
+
+```bash
+loaded: id=1 email=demo-1797276653565084879@lesson.local name=Покупатель
+```
+
+После перезапуска API БД работает корректно:
+
+```bash
+ADDR=127.0.0.1:8080 go run ./cmd/api
+```
+
+Во втором терминале создал пользователя:
+
+```bash
+curl -i -X POST http://127.0.0.1:8080/users \
+  -H 'Content-Type: application/json' \
+  -d "{\"email\":\"restart-$(date +%s)@lesson.local\",\"name\":\"Проверка перезапуска\"}"
+```
+
+Вывод:
+
+```bash
+HTTP/1.1 201 Created
+Content-Type: application/json
+Date: Mon, 14 Dec 2026 20:07:29 GMT
+Content-Length: 148
+
+{"id":2,"email":"restart-1797278849@lesson.local","name":"Проверка перезапуска","created_at":"2026-12-14T23:07:29.626454+03:00"}
+```
+
+Остановил API с помощью `Ctrl+C` и запустил той же командой
+
+Во втором терминале выполнил запрос, подставив полученный `id`:
+
+```bash
+curl -i http://127.0.0.1:8080/users/2
+```
+
+Вывод:
+
+```bash
+HTTP/1.1 200 OK
+Content-Type: application/json
+Date: Mon, 14 Dec 2026 20:08:13 GMT
+Content-Length: 148
+
+{"id":2,"email":"restart-1797278849@lesson.local","name":"Проверка перезапуска","created_at":"2026-12-14T23:07:29.626454+03:00"}
+```
+
+Все совпадает. БД работает корректно после перезапуска API
+
 ## Подготовка
 
 В терминале **из этой папки**:
