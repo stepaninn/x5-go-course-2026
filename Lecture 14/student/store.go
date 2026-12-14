@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/jmoiron/sqlx"
 )
@@ -36,9 +37,30 @@ func Open(ctx context.Context, dsn string) (*Store, error) {
 func (s *Store) Close() error { return s.db.Close() }
 func (s *Store) DB() *sqlx.DB { return s.db }
 func (s *Store) Create(ctx context.Context, email, name string) (User, error) {
-	// TODO 2: BeginTxx, deferred Rollback, INSERT RETURNING, StructScan, Commit.
-	// Map PostgreSQL 23505 for users_email_key to ErrEmailTaken.
-	return User{}, errTODO
+	tx, err := s.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return User{}, err
+	}
+	defer tx.Rollback()
+
+	var user User
+
+	query := `
+		INSERT INTO users(email, name)
+		VALUES($1,$2)
+		RETURNING id, email, name, created_at
+	`
+
+	// почему бы просто GetContext() не использовать?
+	if err := tx.QueryRowxContext(ctx, query, email, name).StructScan(&user); err != nil {
+		return User{}, parseErrors(err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return User{}, err
+	}
+
+	return user, nil
 }
 func (s *Store) GetByID(ctx context.Context, id int64) (User, error) {
 	// TODO 3: GetContext; sql.ErrNoRows -> ErrNotFound.
@@ -48,4 +70,15 @@ func (s *Store) List(ctx context.Context, limit int) ([]User, error) {
 	// TODO 4: initialize non-nil slice, default 50 for limit<=0 or limit>100.
 	// SELECT explicit columns ORDER BY id LIMIT $1.
 	return nil, errTODO
+}
+
+func parseErrors(err error) error {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) &&
+		pgErr.Code == "23505" &&
+		pgErr.ConstraintName == "users_email_key" {
+		return ErrEmailTaken
+	}
+
+	return err
 }
