@@ -25,7 +25,7 @@ func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	u, err := h.service.Create(r.Context(), input)
+	u, err := h.userService.CreateUser(r.Context(), input)
 
 	switch {
 	case errors.Is(err, user.ErrEmailTaken):
@@ -46,9 +46,9 @@ func (h *Handler) getUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	u, err := h.service.GetByID(r.Context(), id)
+	u, err := h.userService.GetUserByID(r.Context(), id)
 	switch {
-	case errors.Is(err, user.ErrNotFound):
+	case errors.Is(err, user.ErrUserNotFound):
 		h.writeJSON(w, r, http.StatusNotFound, map[string]string{"error": "user not found"})
 		return
 	case err != nil:
@@ -59,9 +59,13 @@ func (h *Handler) getUser(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) listUsers(w http.ResponseWriter, r *http.Request) {
-	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	limit, err := strconv.Atoi(r.URL.Query().Get("limit"))
+	if err != nil || limit <= 0 {
+		h.writeJSON(w, r, http.StatusBadRequest, map[string]string{"error": "invalid limit"})
+		return
+	}
 
-	users, err := h.service.List(r.Context(), limit)
+	users, err := h.userService.ListUsers(r.Context(), limit)
 	if err != nil {
 		h.writeJSON(w, r, http.StatusInternalServerError, map[string]string{"error": "internal error"})
 		return

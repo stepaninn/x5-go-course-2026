@@ -40,7 +40,7 @@ func (s *Store) Close() error { return s.db.Close() }
 
 func (s *Store) DB() *sqlx.DB { return s.db }
 
-func (s *Store) Create(ctx context.Context, email, name string) (usermodel.User, error) {
+func (s *Store) CreateUser(ctx context.Context, email, name string) (usermodel.User, error) {
 	tx, err := s.db.BeginTxx(ctx, nil)
 	if err != nil {
 		return usermodel.User{}, err
@@ -49,7 +49,7 @@ func (s *Store) Create(ctx context.Context, email, name string) (usermodel.User,
 
 	var user usermodel.User
 
-	query := `
+	const query = `
 		INSERT INTO users(email, name)
 		VALUES($1,$2)
 		RETURNING id, email, name, created_at
@@ -57,7 +57,7 @@ func (s *Store) Create(ctx context.Context, email, name string) (usermodel.User,
 
 	// почему бы просто GetContext() не использовать?
 	if err := tx.QueryRowxContext(ctx, query, email, name).StructScan(&user); err != nil {
-		return usermodel.User{}, parseErrors(err)
+		return usermodel.User{}, parseUserErrors(err)
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -67,39 +67,35 @@ func (s *Store) Create(ctx context.Context, email, name string) (usermodel.User,
 	return user, nil
 }
 
-func (s *Store) GetByID(ctx context.Context, id int64) (usermodel.User, error) {
-	query := `
+func (s *Store) GetUserByID(ctx context.Context, id int64) (usermodel.User, error) {
+	const query = `
 		SELECT id, email, name, created_at
 		FROM users WHERE id = $1
 	`
 
 	var user usermodel.User
 	if err := s.db.GetContext(ctx, &user, query, id); err != nil {
-		return usermodel.User{}, parseErrors(err)
+		return usermodel.User{}, parseUserErrors(err)
 	}
 
 	return user, nil
 }
 
-func (s *Store) List(ctx context.Context, limit int) ([]usermodel.User, error) {
-	if limit < 1 || limit > 100 {
-		limit = 50
-	}
-
-	query := `
+func (s *Store) ListUsers(ctx context.Context, limit int) ([]usermodel.User, error) {
+	const query = `
 		SELECT id, email, name, created_at
 		FROM users ORDER BY id ASC LIMIT $1
 	`
 
 	users := make([]usermodel.User, 0, limit)
 	if err := s.db.SelectContext(ctx, &users, query, limit); err != nil {
-		return []usermodel.User{}, parseErrors(err)
+		return []usermodel.User{}, parseUserErrors(err)
 	}
 
 	return users, nil
 }
 
-func parseErrors(err error) error {
+func parseUserErrors(err error) error {
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) &&
 		pgErr.Code == "23505" &&
@@ -108,7 +104,7 @@ func parseErrors(err error) error {
 	}
 
 	if errors.Is(err, sql.ErrNoRows) {
-		return usermodel.ErrNotFound
+		return usermodel.ErrUserNotFound
 	}
 
 	return err

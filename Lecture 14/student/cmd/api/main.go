@@ -36,7 +36,8 @@ func main() {
 	defer store.Close()
 
 	userService := service.NewUserService(store)
-	router := handler.NewRouter(userService, logger)
+	taskService := service.NewTaskService(store)
+	router := handler.NewRouter(userService, taskService, logger)
 
 	addr := os.Getenv("ADDR")
 	if addr == "" {

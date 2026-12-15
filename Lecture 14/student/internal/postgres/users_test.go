@@ -65,27 +65,27 @@ func openTestStore(t *testing.T) *Store {
 func TestStoreCreateGetList(t *testing.T) {
 	s := openTestStore(t)
 	ctx := context.Background()
-	empty, err := s.List(ctx, 10)
+	empty, err := s.ListUsers(ctx, 10)
 	if err != nil || empty == nil || len(empty) != 0 {
 		t.Fatalf("empty: %#v %v", empty, err)
 	}
-	u, err := s.Create(ctx, "alice@lesson.local", "Alice")
+	u, err := s.CreateUser(ctx, "alice@lesson.local", "Alice")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if u.ID <= 0 || u.Email != "alice@lesson.local" || u.CreatedAt.IsZero() {
 		t.Fatalf("user: %+v", u)
 	}
-	got, err := s.GetByID(ctx, u.ID)
+	got, err := s.GetUserByID(ctx, u.ID)
 	if err != nil || got.Name != "Alice" {
 		t.Fatalf("get: %+v %v", got, err)
 	}
-	list, err := s.List(ctx, 10)
+	list, err := s.ListUsers(ctx, 10)
 	if err != nil || len(list) != 1 || list[0].ID != u.ID {
 		t.Fatalf("list: %+v %v", list, err)
 	}
-	_, err = s.GetByID(ctx, -1)
-	if !errors.Is(err, usermodel.ErrNotFound) {
+	_, err = s.GetUserByID(ctx, -1)
+	if !errors.Is(err, usermodel.ErrUserNotFound) {
 		t.Fatalf("missing: %v", err)
 	}
 }
@@ -99,7 +99,12 @@ func TestStoreConcurrentDuplicate(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := 0; i < n; i++ {
 		wg.Add(1)
-		go func() { defer wg.Done(); <-start; _, err := s.Create(ctx, "same@lesson.local", "Same"); results <- err }()
+		go func() {
+			defer wg.Done()
+			<-start
+			_, err := s.CreateUser(ctx, "same@lesson.local", "Same")
+			results <- err
+		}()
 	}
 	close(start)
 	wg.Wait()
@@ -126,7 +131,7 @@ func TestStoreCancelled(t *testing.T) {
 	s := openTestStore(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := s.Create(ctx, "cancel@lesson.local", "Cancel"); !errors.Is(err, context.Canceled) {
+	if _, err := s.CreateUser(ctx, "cancel@lesson.local", "Cancel"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancel: %v", err)
 	}
 	var n int
@@ -149,7 +154,7 @@ func TestMigrationsDownUp(t *testing.T) {
 	if err := goose.UpContext(ctx, s.DB().DB, "."); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Create(ctx, "after@lesson.local", "After"); err != nil {
+	if _, err := s.CreateUser(ctx, "after@lesson.local", "After"); err != nil {
 		t.Fatal(err)
 	}
 }
