@@ -1,16 +1,20 @@
-package usersdb
+package postgres
 
 import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/jmoiron/sqlx"
-	"github.com/pressly/goose/v3"
 	"net/url"
 	"os"
 	"sync"
 	"testing"
 	"time"
+
+	usermodel "usersdb/internal/user"
+	"usersdb/migrations"
+
+	"github.com/jmoiron/sqlx"
+	"github.com/pressly/goose/v3"
 )
 
 func openTestStore(t *testing.T) *Store {
@@ -49,11 +53,11 @@ func openTestStore(t *testing.T) *Store {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
-	goose.SetBaseFS(MigrationsFS)
+	goose.SetBaseFS(migrations.MigrationsFS)
 	if err := goose.SetDialect("postgres"); err != nil {
 		t.Fatal(err)
 	}
-	if err := goose.UpContext(ctx, s.DB().DB, "migrations"); err != nil {
+	if err := goose.UpContext(ctx, s.DB().DB, "."); err != nil {
 		t.Fatal(err)
 	}
 	return s
@@ -81,7 +85,7 @@ func TestStoreCreateGetList(t *testing.T) {
 		t.Fatalf("list: %+v %v", list, err)
 	}
 	_, err = s.GetByID(ctx, -1)
-	if !errors.Is(err, ErrNotFound) {
+	if !errors.Is(err, usermodel.ErrNotFound) {
 		t.Fatalf("missing: %v", err)
 	}
 }
@@ -104,7 +108,7 @@ func TestStoreConcurrentDuplicate(t *testing.T) {
 	for err := range results {
 		if err == nil {
 			ok++
-		} else if errors.Is(err, ErrEmailTaken) {
+		} else if errors.Is(err, usermodel.ErrEmailTaken) {
 			dups++
 		} else {
 			t.Errorf("unexpected: %v", err)
@@ -130,17 +134,19 @@ func TestStoreCancelled(t *testing.T) {
 		t.Fatalf("rows=%d err=%v", n, err)
 	}
 }
+
+// TODO: понять как исправить
 func TestMigrationsDownUp(t *testing.T) {
 	s := openTestStore(t)
 	ctx := context.Background()
-	if err := goose.DownContext(ctx, s.DB().DB, "migrations"); err != nil {
+	if err := goose.DownContext(ctx, s.DB().DB, "."); err != nil {
 		t.Fatal(err)
 	}
 	var absent bool
 	if err := s.DB().Get(&absent, "SELECT to_regclass('users') IS NULL"); err != nil || !absent {
 		t.Fatalf("down: %t %v", absent, err)
 	}
-	if err := goose.UpContext(ctx, s.DB().DB, "migrations"); err != nil {
+	if err := goose.UpContext(ctx, s.DB().DB, "."); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Create(ctx, "after@lesson.local", "After"); err != nil {

@@ -1,4 +1,4 @@
-package usersdb
+package user
 
 import (
 	"errors"
@@ -15,4 +15,9 @@ type User struct {
 	Email     string    `db:"email" json:"email"`
 	Name      string    `db:"name" json:"name"`
 	CreatedAt time.Time `db:"created_at" json:"created_at"`
+}
+
+type CreateUserInput struct {
+	Email string `db:"email" json:"email"`
+	Name  string `db:"name" json:"name"`
 }
